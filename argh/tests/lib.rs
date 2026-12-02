@@ -893,6 +893,16 @@ Required options not provided:
 "###,
         );
 
+        assert_error::<WithSubcommand>(
+            &[],
+            r###"Required positional arguments not provided:
+    a
+One of the following subcommands must be present:
+    help
+    a
+"###,
+        );
+
         assert_output(
             &["1", "2", "3", "a", "b", "c"],
             WithSubcommand {

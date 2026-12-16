@@ -1297,6 +1297,14 @@ pub fn print_subcommands<'a>(commands: impl Iterator<Item = &'a CommandInfo>) ->
     out
 }
 
+#[doc(hidden)]
+pub fn format_help_description(name: &str, description: &str) -> String {
+    let mut out = String::new();
+    let info = argh_shared::CommandInfo { name, description, short: &'\0' };
+    argh_shared::write_description(&mut out, &info);
+    out
+}
+
 fn unrecognized_arg(arg: &str) -> String {
     ["Unrecognized argument: ", arg, "\n"].concat()
 }

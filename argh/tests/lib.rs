@@ -86,6 +86,79 @@ fn custom_from_str_example() {
 
 #[test]
 #[cfg(feature = "help")]
+fn help_wraps_expanded_option_descriptions() {
+    const DEFAULT_ARGUMENT_VALUE: u64 = 0;
+    const D: u64 = u64::MAX;
+    #[allow(non_upper_case_globals)]
+    const __argh_description_0: &str = "Display example help.";
+
+    #[derive(FromArgs, Debug)]
+    #[argh(description = "{__argh_description_0}")]
+    struct Example {
+        #[argh(
+            option,
+            short = 'f',
+            default = "DEFAULT_ARGUMENT_VALUE",
+            description = "this is a flag that does foo [default: {DEFAULT_ARGUMENT_VALUE}]"
+        )]
+        foo: u64,
+        #[argh(option, short = 'b', default = "D", description = "{D} {D} {D} {D}")]
+        bar: u64,
+    }
+
+    let example = Example::from_args(&["test_arg_0"], &[]).unwrap();
+    assert_eq!((example.foo, example.bar), (DEFAULT_ARGUMENT_VALUE, D));
+
+    let help = Example::from_args(&["test_arg_0"], &["--help"]).unwrap_err().output;
+    assert!(help.contains("\nDisplay example help.\n"));
+    assert!(help.contains("  -f, --foo         this is a flag that does foo [default: 0]\n"));
+    assert!(help.contains(concat!(
+        "  -b, --bar         18446744073709551615 18446744073709551615\n",
+        "                    18446744073709551615 18446744073709551615\n",
+    )));
+}
+
+#[test]
+#[cfg(feature = "help")]
+fn help_wraps_expanded_positional_descriptions() {
+    const LABEL: &str = "012345678901234567890123456789012345678901234567890123456789";
+
+    /// Display positional example help.
+    #[derive(FromArgs, Debug)]
+    struct Example {
+        #[argh(positional, description = "{LABEL} {{mode}} for {command_name}")]
+        arg: String,
+    }
+
+    let example = Example::from_args(&["test_arg_0"], &["value"]).unwrap();
+    assert_eq!(example.arg, "value");
+
+    let help = Example::from_args(&["test_arg_0"], &["--help"]).unwrap_err().output;
+    assert!(help.contains(concat!(
+        "  arg               012345678901234567890123456789012345678901234567890123456789\n",
+        "                    {mode} for test_arg_0\n",
+    )));
+}
+
+#[test]
+#[cfg(feature = "help")]
+#[allow(named_arguments_used_positionally)]
+fn help_preserves_existing_positional_format_arguments() {
+    /// Display example help.
+    #[derive(FromArgs, Debug)]
+    struct Example {
+        #[argh(switch, description = "use {0}")]
+        enabled: bool,
+    }
+
+    let example = Example::from_args(&["test_arg_0"], &[]).unwrap();
+    assert!(!example.enabled);
+    let help = Example::from_args(&["test_arg_0"], &["--help"]).unwrap_err().output;
+    assert!(help.contains("  --enabled         use test_arg_0\n"));
+}
+
+#[test]
+#[cfg(feature = "help")]
 fn help_trigger_example() {
     /// Height options
     #[derive(FromArgs)]

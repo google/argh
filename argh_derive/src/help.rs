@@ -11,10 +11,11 @@ use {
     },
     argh_shared::INDENT,
     proc_macro2::{Span, TokenStream},
-    quote::quote,
+    quote::{format_ident, quote},
 };
 
 const SECTION_SEPARATOR: &str = "\n\n";
+type DeferredDescriptions = Vec<(usize, TokenStream)>;
 
 /// Returns a `TokenStream` generating a `String` help message.
 ///
@@ -29,6 +30,7 @@ pub(crate) fn help(
     help_triggers: &[String],
 ) -> TokenStream {
     let mut format_lit = "Usage: {command_name}".to_string();
+    let mut description_args = Vec::new();
 
     let positional = fields.iter().filter(|f| {
         f.kind == FieldKind::Positional && f.attrs.greedy.is_none() && !f.attrs.hidden_help
@@ -91,17 +93,18 @@ pub(crate) fn help(
         format_lit.push_str(SECTION_SEPARATOR);
         format_lit.push_str("Positional Arguments:");
         for arg in positional {
-            positional_description(&mut format_lit, arg);
+            positional_description(&mut format_lit, &mut description_args, arg);
         }
     }
 
     format_lit.push_str(SECTION_SEPARATOR);
     format_lit.push_str("Options:");
     for option in options {
-        option_description(errors, &mut format_lit, option);
+        option_description(errors, &mut format_lit, &mut description_args, option);
     }
     option_description_format(
         &mut format_lit,
+        &mut description_args,
         None,
         &help_triggers.join(", "),
         "display usage information",
@@ -113,7 +116,7 @@ pub(crate) fn help(
         format_lit.push_str(SECTION_SEPARATOR);
         format_lit.push_str("Commands:{subcommands}");
         let subcommand_ty = subcommand.ty_without_wrapper;
-        subcommand_format_arg = quote! { subcommands = subcommands };
+        subcommand_format_arg = quote! { subcommands = subcommands, };
         subcommand_calculation = quote! {
             let subcommands = argh::print_subcommands(
                 <#subcommand_ty as argh::SubCommands>::COMMANDS
@@ -146,9 +149,27 @@ pub(crate) fn help(
 
     format_lit.push('\n');
 
+    let mut argument_prefix = "__argh_description_".to_owned();
+    while format_lit.contains(&argument_prefix) {
+        argument_prefix.push('_');
+    }
+    let mut inserted_bytes = 0;
+    let description_args = description_args
+        .into_iter()
+        .enumerate()
+        .map(|(index, (offset, value))| {
+            let argument = format_ident!("{argument_prefix}{index}");
+            let placeholder = format!("{{{argument}}}");
+            format_lit.insert_str(offset + inserted_bytes, &placeholder);
+            inserted_bytes += placeholder.len();
+            quote! { #argument = #value }
+        })
+        .collect::<Vec<_>>();
+
     quote! { {
+        let command_name = #cmd_name_str_array_ident.join(" ");
         #subcommand_calculation
-        format!(#format_lit, command_name = #cmd_name_str_array_ident.join(" "), #subcommand_format_arg)
+        format!(#format_lit, command_name = command_name, #subcommand_format_arg #(#description_args,)*)
     } }
 }
 
@@ -253,35 +274,73 @@ Add a doc comment or an `#[argh(description = \"...\")]` attribute.",
 
 /// Describes a positional argument like this:
 ///  hello       positional argument description
-fn positional_description(out: &mut String, field: &StructField<'_>) {
+fn positional_description(
+    out: &mut String,
+    description_args: &mut DeferredDescriptions,
+    field: &StructField<'_>,
+) {
     let field_name = field.positional_arg_name();
 
     let mut description = String::from("");
     if let Some(desc) = &field.attrs.description {
         description = desc.content.value().trim().to_owned();
     }
-    positional_description_format(out, &field_name, &description)
+    field_description(out, description_args, &field_name, &description)
 }
 
-fn positional_description_format(out: &mut String, name: &str, description: &str) {
+fn field_description(
+    out: &mut String,
+    description_args: &mut DeferredDescriptions,
+    name: &str,
+    description: &str,
+) {
+    if description.contains(['{', '}']) && !has_positional_format_argument(description) {
+        description_args.push((
+            out.len(),
+            quote! {
+                argh::format_help_description(#name, &format!(#description))
+            },
+        ));
+        return;
+    }
+
     let info = argh_shared::CommandInfo { name, description, short: &'\0' };
     argh_shared::write_description(out, &info);
+}
+
+fn has_positional_format_argument(mut description: &str) -> bool {
+    while let Some((_, field)) = description.split_once('{') {
+        if let Some(rest) = field.strip_prefix('{') {
+            description = rest;
+        } else if matches!(field.trim_start().as_bytes().first(), Some(b'0'..=b'9' | b':' | b'}')) {
+            return true;
+        } else {
+            description = field;
+        }
+    }
+    false
 }
 
 /// Describes an option like this:
 ///  -f, --force       force, ignore minor errors. This description
 ///                    is so long that it wraps to the next line.
-fn option_description(errors: &Errors, out: &mut String, field: &StructField<'_>) {
+fn option_description(
+    errors: &Errors,
+    out: &mut String,
+    description_args: &mut DeferredDescriptions,
+    field: &StructField<'_>,
+) {
     let short = field.attrs.short.as_ref().map(|s| s.value());
     let long_with_leading_dashes = field.long_name.as_ref().expect("missing long name for option");
     let description =
         require_description(errors, field.name.span(), &field.attrs.description, "field");
 
-    option_description_format(out, short, long_with_leading_dashes, &description)
+    option_description_format(out, description_args, short, long_with_leading_dashes, &description)
 }
 
 fn option_description_format(
     out: &mut String,
+    description_args: &mut DeferredDescriptions,
     short: Option<char>,
     long_with_leading_dashes: &str,
     description: &str,
@@ -294,6 +353,5 @@ fn option_description_format(
     }
     name.push_str(long_with_leading_dashes);
 
-    let info = argh_shared::CommandInfo { name: &name, description, short: &'\0' };
-    argh_shared::write_description(out, &info);
+    field_description(out, description_args, &name, description);
 }

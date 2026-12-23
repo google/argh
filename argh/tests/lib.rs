@@ -1973,3 +1973,23 @@ Options:
 "#,
     );
 }
+
+#[test]
+fn missing_subcommand_omits_disabled_help() {
+    #[derive(FromArgs, Debug)]
+    /// Run a command.
+    #[argh(help_triggers("-h", "--help"))]
+    struct Command {
+        #[argh(subcommand)]
+        _subcommand: Run,
+    }
+
+    #[derive(FromArgs, Debug)]
+    /// Run the task.
+    #[argh(subcommand, name = "run")]
+    struct Run {}
+
+    let expected = "One of the following subcommands must be present:\n    run\n";
+    assert_eq!(Command::from_args(&["cmd"], &[]).unwrap_err().output, expected);
+    assert_eq!(Command::redact_arg_values(&["cmd"], &[]).unwrap_err().output, expected);
+}

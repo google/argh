@@ -1335,6 +1335,11 @@ impl MissingRequirements {
     // describing the missing args.
     #[doc(hidden)]
     pub fn err_on_any(&self) -> Result<(), String> {
+        self.err_on_any_with_help(true)
+    }
+
+    #[doc(hidden)]
+    pub fn err_on_any_with_help(&self, help_subcommand: bool) -> Result<(), String> {
         if self.options.is_empty() && self.subcommands.is_none() && self.positional_args.is_empty()
         {
             return Ok(());
@@ -1366,8 +1371,10 @@ impl MissingRequirements {
                 output.push('\n');
             }
             output.push_str("One of the following subcommands must be present:");
-            output.push_str(NEWLINE_INDENT);
-            output.push_str("help");
+            if help_subcommand {
+                output.push_str(NEWLINE_INDENT);
+                output.push_str("help");
+            }
             for subcommand in missing_subcommands {
                 output.push_str(NEWLINE_INDENT);
                 output.push_str(subcommand.name);

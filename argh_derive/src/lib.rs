@@ -401,6 +401,8 @@ fn impl_from_args_struct_from_args<'a>(
     };
 
     let help_triggers = get_help_triggers(type_attrs);
+    let check_missing =
+        check_missing_requirements(&missing_requirements_ident, subcommand, &help_triggers);
 
     let help = if cfg!(feature = "help") {
         // Identifier referring to a value containing the name of the current command as an `&[&str]`.
@@ -446,7 +448,7 @@ fn impl_from_args_struct_from_args<'a>(
             #(
                 #append_missing_requirements
             )*
-            #missing_requirements_ident.err_on_any()?;
+            #check_missing
 
             ::core::result::Result::Ok(Self {
                 #( #unwrap_fields, )*
@@ -551,6 +553,8 @@ fn impl_from_args_struct_redact_arg_values<'a>(
     };
 
     let help_triggers = get_help_triggers(type_attrs);
+    let check_missing =
+        check_missing_requirements(&missing_requirements_ident, subcommand, &help_triggers);
 
     let help = if cfg!(feature = "help") {
         // Identifier referring to a value containing the name of the current command as an `&[&str]`.
@@ -592,7 +596,7 @@ fn impl_from_args_struct_redact_arg_values<'a>(
             #(
                 #append_missing_requirements
             )*
-            #missing_requirements_ident.err_on_any()?;
+            #check_missing
 
             let mut __redacted = vec![
                 if let Some(cmd_name) = __cmd_name.last() {
@@ -924,6 +928,34 @@ fn flag_str_to_output_table_map_entries<'a>(fields: &'a [StructField<'a>]) -> Ve
         flag_str_to_output_table_map.push(quote! { (#long_name, #i) });
     }
     flag_str_to_output_table_map
+}
+
+fn check_missing_requirements(
+    missing: &syn::Ident,
+    subcommand: Option<&StructField<'_>>,
+    triggers: &[String],
+) -> TokenStream {
+    if !matches!(subcommand, Some(field) if field.optionality.is_required())
+        || triggers.iter().any(|trigger| trigger == "help")
+    {
+        return quote! { #missing.err_on_any()?; };
+    }
+
+    // An older argh can resolve a newer argh_derive. Keep its original diagnostic
+    // in that case; on newer runtimes the inherent method takes precedence.
+    quote! {
+        {
+            trait MissingHelpFallback {
+                fn err_on_any_with_help(&self, _: bool) -> ::core::result::Result<(), ::std::string::String>;
+            }
+            impl MissingHelpFallback for argh::MissingRequirements {
+                fn err_on_any_with_help(&self, _: bool) -> ::core::result::Result<(), ::std::string::String> {
+                    self.err_on_any()
+                }
+            }
+            #missing.err_on_any_with_help(false)?;
+        }
+    }
 }
 
 /// For each non-optional field, add an entry to the `argh::MissingRequirements`.

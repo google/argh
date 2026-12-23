@@ -1,0 +1,6 @@
+error: Missing `argh` field kind attribute.
+       Expected one of: `switch`, `option`, `subcommand`, `positional`
+ --> tests/ui/missing-field-kind.rs:4:5
+  |
+4 |     #[argh(greedy)]
+  |     ^

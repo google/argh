@@ -156,7 +156,7 @@ impl<'a> StructField<'a> {
                 field,
                 concat!(
                     "Missing `argh` field kind attribute.\n",
-                    "Expected one of: `switch`, `option`, `remaining`, `subcommand`, `positional`",
+                    "Expected one of: `switch`, `option`, `subcommand`, `positional`",
                 ),
             );
             return None;

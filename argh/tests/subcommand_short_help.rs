@@ -73,3 +73,75 @@ fn test_subcommand_short_help_own() {
 
     assert_eq!(early_exit_full.output, early_exit_short.output);
 }
+
+#[test]
+fn hidden_subcommand_is_still_callable() {
+    #[derive(FromArgs, Debug)]
+    /// Top-level command.
+    struct Cmd {
+        #[argh(subcommand)]
+        nested: Commands,
+    }
+
+    #[derive(FromArgs, Debug, PartialEq)]
+    #[argh(subcommand)]
+    enum Commands {
+        #[argh(hidden_help)]
+        One(SubCommandOne),
+        Two(SubCommandTwo),
+    }
+
+    let missing = Cmd::from_args(&["cmd"], &[]).unwrap_err().output;
+    assert!(missing.contains("two"));
+    assert!(!missing.contains("one"));
+    for name in ["one", "o"] {
+        let cmd = Cmd::from_args(&["cmd"], &[name, "--fooey"]).unwrap();
+        assert_eq!(cmd.nested, Commands::One(SubCommandOne { fooey: true }));
+        assert_eq!(Cmd::redact_arg_values(&["cmd"], &[name]).unwrap(), ["cmd", "one"]);
+    }
+
+    #[cfg(feature = "help")]
+    {
+        let help = Cmd::from_args(&["cmd"], &["--help"]).unwrap_err().output;
+        assert!(help.contains("Second subcommand."));
+        assert!(!help.contains("First subcommand."));
+        let own = Cmd::from_args(&["cmd"], &["o", "--help"]).unwrap_err().output;
+        assert!(own.contains("Usage: cmd one [--fooey]"));
+    }
+}
+
+#[test]
+#[cfg(feature = "help")]
+fn all_subcommands_hidden() {
+    #[derive(FromArgs, Debug)]
+    /// Top-level command.
+    struct Cmd {
+        #[argh(subcommand)]
+        _nested: Option<Commands>,
+    }
+
+    #[derive(FromArgs, Debug)]
+    #[argh(usage = "custom usage")]
+    /// Custom command.
+    struct Custom {
+        #[argh(subcommand)]
+        _nested: Commands,
+    }
+
+    #[derive(FromArgs, Debug, PartialEq)]
+    #[argh(subcommand)]
+    enum Commands {
+        #[argh(hidden_help)]
+        One(SubCommandOne),
+    }
+
+    let help = Cmd::from_args(&["cmd"], &["--help"]).unwrap_err().output;
+    assert!(help.starts_with("Usage: cmd\n"));
+    assert!(!help.contains("Commands:"));
+    let custom = Custom::from_args(&["cmd"], &["--help"]).unwrap_err().output;
+    assert!(custom.starts_with("Usage: cmd custom usage\n"));
+    assert!(!custom.contains("Commands:"));
+    let missing = Custom::from_args(&["cmd"], &[]).unwrap_err();
+    assert!(missing.output.contains("<command>"));
+    assert!(!missing.output.contains("one"));
+}

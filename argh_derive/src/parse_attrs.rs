@@ -470,6 +470,7 @@ impl TypeAttrs {
 #[derive(Default)]
 pub struct VariantAttrs {
     pub is_dynamic: Option<syn::Path>,
+    pub hidden_help: Option<syn::Path>,
 }
 
 impl VariantAttrs {
@@ -506,16 +507,25 @@ impl VariantAttrs {
                     } else {
                         this.is_dynamic = errors.expect_meta_word(&meta).cloned();
                     }
+                } else if name.is_ident("hidden_help") {
+                    if let Some(prev) = this.hidden_help.as_ref() {
+                        errors.duplicate_attrs("hidden_help", prev, &meta);
+                    } else {
+                        this.hidden_help = errors.expect_meta_word(&meta).cloned();
+                    }
                 } else {
                     errors.err(
                         &meta,
                         "Invalid variant-level `argh` attribute\n\
-                         Subcommand variants can only have the #[argh(dynamic)] attribute.",
+                         Expected `dynamic` or `hidden_help`.",
                     );
                 }
             }
         }
 
+        if let (Some(_), Some(hidden)) = (&this.is_dynamic, &this.hidden_help) {
+            errors.err(hidden, "`hidden_help` cannot be used on a dynamic subcommand provider");
+        }
         this
     }
 }

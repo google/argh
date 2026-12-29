@@ -220,6 +220,11 @@
 //! }
 //! ```
 //!
+//! Add `#[argh(hidden_help)]` to a subcommand enum variant to omit it from
+//! the parent's help and missing-command list. The subcommand can still be
+//! invoked directly, including with `--help`. This does not change the
+//! command metadata returned by `ArgsInfo`.
+//!
 //! You can also discover subcommands dynamically at runtime. To do this,
 //! declare subcommands as usual and add a variant to the enum with the
 //! `dynamic` attribute. Instead of deriving `FromArgs`, the value inside the

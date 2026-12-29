@@ -926,6 +926,18 @@ fn flag_str_to_output_table_map_entries<'a>(fields: &'a [StructField<'a>]) -> Ve
     flag_str_to_output_table_map
 }
 
+/// Older argh runtimes and hand-written SubCommands only provide COMMANDS.
+/// An enum with hidden variants supplies its own filtered list.
+fn help_commands(ty: &syn::Type) -> TokenStream {
+    quote! {{
+        trait ArghHelpCommands: argh::SubCommands {
+            const __ARGH_HELP_COMMANDS: &'static [&'static argh::CommandInfo] = Self::COMMANDS;
+        }
+        impl<T: argh::SubCommands> ArghHelpCommands for T {}
+        <#ty>::__ARGH_HELP_COMMANDS
+    }}
+}
+
 /// For each non-optional field, add an entry to the `argh::MissingRequirements`.
 fn append_missing_requirements<'a>(
     // missing_requirements_ident
@@ -955,18 +967,18 @@ fn append_missing_requirements<'a>(
             }
             FieldKind::SubCommand => {
                 let ty = field.ty_without_wrapper;
+                let visible = help_commands(ty);
                 quote! {
                     if #field_name.is_none() {
-                        #mri.missing_subcommands(
-                            <#ty as argh::SubCommands>::COMMANDS
-                                .iter()
-                                .cloned()
-                                .chain(
-                                    <#ty as argh::SubCommands>::dynamic_commands()
-                                        .iter()
-                                        .copied()
-                                ),
-                        )
+                        let visible = #visible;
+                        let dynamic = <#ty as argh::SubCommands>::dynamic_commands();
+                        if visible.is_empty() && dynamic.is_empty()
+                            && !<#ty as argh::SubCommands>::COMMANDS.is_empty()
+                        {
+                            #mri.missing_positional_arg("<command>");
+                        } else {
+                            #mri.missing_subcommands(visible.iter().chain(dynamic).copied());
+                        }
                     }
                 }
             }
@@ -1050,6 +1062,7 @@ fn impl_from_args_enum(
     struct SubCommandVariant<'a> {
         name: &'a syn::Ident,
         ty: &'a syn::Type,
+        hidden: bool,
     }
 
     let mut dynamic_type_and_variant = None;
@@ -1060,14 +1073,15 @@ fn impl_from_args_enum(
         .filter_map(|variant| {
             let name = &variant.ident;
             let ty = enum_only_single_field_unnamed_variants(errors, &variant.fields)?;
-            if parse_attrs::VariantAttrs::parse(errors, variant).is_dynamic.is_some() {
+            let attrs = parse_attrs::VariantAttrs::parse(errors, variant);
+            if attrs.is_dynamic.is_some() {
                 if dynamic_type_and_variant.is_some() {
                     errors.err(variant, "Only one variant can have the `dynamic` attribute");
                 }
                 dynamic_type_and_variant = Some((ty, name));
                 None
             } else {
-                Some(SubCommandVariant { name, ty })
+                Some(SubCommandVariant { name, ty, hidden: attrs.hidden_help.is_some() })
             }
         })
         .collect();
@@ -1101,7 +1115,20 @@ fn impl_from_args_enum(
     });
 
     let (impl_generics, ty_generics, where_clause) = generic_args.split_for_impl();
+    let visible_commands = variants.iter().any(|v| v.hidden).then(|| {
+        let visible_ty = variants.iter().filter(|v| !v.hidden).map(|v| v.ty);
+        quote! {
+            impl #impl_generics #name #ty_generics #where_clause {
+                #[doc(hidden)]
+                pub const __ARGH_HELP_COMMANDS: &'static [&'static argh::CommandInfo] = &[#(
+                    <#visible_ty as argh::SubCommand>::COMMAND,
+                )*];
+            }
+        }
+    });
     quote! {
+        #visible_commands
+
         impl #impl_generics argh::FromArgs for #name #ty_generics #where_clause {
             fn from_args(command_name: &[&str], args: &[&str])
                 -> std::result::Result<Self, argh::EarlyExit>

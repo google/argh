@@ -69,16 +69,8 @@ pub(crate) fn help(
             positional_usage(&mut format_lit, arg);
         }
 
-        if let Some(subcommand) = subcommand {
-            format_lit.push(' ');
-            if !subcommand.optionality.is_required() {
-                format_lit.push('[');
-            }
-            format_lit.push_str("<command>");
-            if !subcommand.optionality.is_required() {
-                format_lit.push(']');
-            }
-            format_lit.push_str(" [<args>]");
+        if subcommand.is_some() {
+            format_lit.push_str("{subcommand_usage}");
         }
     }
 
@@ -110,13 +102,27 @@ pub(crate) fn help(
     let subcommand_calculation;
     let subcommand_format_arg;
     if let Some(subcommand) = subcommand {
-        format_lit.push_str(SECTION_SEPARATOR);
-        format_lit.push_str("Commands:{subcommands}");
+        format_lit.push_str("{commands_heading}{subcommands}");
         let subcommand_ty = subcommand.ty_without_wrapper;
-        subcommand_format_arg = quote! { subcommands = subcommands };
+        let visible = crate::help_commands(subcommand_ty);
+        let usage_arg = if ty_attrs.usage.is_none() {
+            let usage = if subcommand.optionality.is_required() {
+                " <command> [<args>]"
+            } else {
+                " [<command>] [<args>]"
+            };
+            quote! { subcommand_usage = if all_hidden { "" } else { #usage }, }
+        } else {
+            TokenStream::new()
+        };
+        subcommand_format_arg = quote! {
+            #usage_arg
+            commands_heading = if all_hidden { "" } else { concat!(#SECTION_SEPARATOR, "Commands:") },
+            subcommands = subcommands
+        };
         subcommand_calculation = quote! {
             let subcommands = argh::print_subcommands(
-                <#subcommand_ty as argh::SubCommands>::COMMANDS
+                #visible
                     .iter()
                     .copied()
                     .chain(
@@ -124,6 +130,8 @@ pub(crate) fn help(
                             .iter()
                             .copied())
             );
+            let all_hidden = subcommands.is_empty()
+                && !<#subcommand_ty as argh::SubCommands>::COMMANDS.is_empty();
         };
     } else {
         subcommand_calculation = TokenStream::new();

@@ -1013,19 +1013,19 @@ mod fuchsia_commandline_tools_rubric {
         _foo: String,
     }
 
-    /// Do not use an equals punctuation or similar to separate the key and value.
+    /// Option values may be separated from the key by an equals sign.
     #[test]
-    fn keyed_no_equals() {
+    fn keyed_equals() {
         OneOption::from_args(&["cmdname"], &["--foo", "bar"])
             .expect("Parsing option value as separate arg should succeed");
 
-        let e = OneOption::from_args(&["cmdname"], &["--foo=bar"])
-            .expect_err("Parsing option value using `=` should fail");
-        #[cfg(feature = "fuzzy_search")]
-        assert_eq!(e.output, "Unrecognized argument: \"--foo=bar\". Did you mean \"--foo\"?\n");
-        #[cfg(not(feature = "fuzzy_search"))]
-        assert_eq!(e.output, "Unrecognized argument: --foo=bar\n");
-        assert!(e.status.is_err());
+        let parsed = OneOption::from_args(&["cmdname"], &["--foo=bar"])
+            .expect("Parsing option value with `=` should succeed");
+        assert_eq!(parsed._foo, "bar");
+
+        let parsed = OneOption::from_args(&["cmdname"], &["--foo="])
+            .expect("An explicitly empty value should be passed to the option parser");
+        assert_eq!(parsed._foo, "");
     }
 
     // Two dashes on their own indicates the end of options.

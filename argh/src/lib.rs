@@ -1052,6 +1052,10 @@ pub fn parse_struct_args(
             continue;
         }
 
+        if next_arg == "-" && !options_ended {
+            return Err("A single dash cannot be used as an argument.\n".to_string().into());
+        }
+
         if next_arg.starts_with('-') && !options_ended {
             if next_arg == "--" {
                 options_ended = true;

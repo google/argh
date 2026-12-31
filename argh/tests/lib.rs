@@ -622,6 +622,21 @@ mod positional {
     use super::*;
 
     #[derive(FromArgs, Debug, PartialEq)]
+    /// One positional argument.
+    struct OnePositional {
+        #[argh(positional)]
+        /// value
+        value: String,
+    }
+
+    #[test]
+    fn lone_dash_has_a_clear_error() {
+        let error = OnePositional::from_args(&["cmdname"], &["-"])
+            .expect_err("a lone dash is reserved and must not be consumed as a positional value");
+        assert_eq!(error.output, "A single dash cannot be used as an argument.\n");
+    }
+
+    #[derive(FromArgs, Debug, PartialEq)]
     /// Woot
     struct LastRepeating {
         #[argh(positional)]

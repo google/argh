@@ -1106,21 +1106,35 @@ impl ParseStructOptions<'_> {
     /// `remaining_args`: the remaining command line arguments. This slice
     /// will be advanced forwards if the option takes a value argument.
     fn parse(&mut self, arg: &str, remaining_args: &mut &[&str]) -> Result<(), String> {
+        let (arg_name, inline_value) = match arg.split_once('=') {
+            Some((name, value)) => (name, Some(value)),
+            None => (arg, None),
+        };
         let pos = self
             .arg_to_slot
             .iter()
-            .find_map(|&(name, pos)| if name == arg { Some(pos) } else { None })
+            .find_map(|&(name, pos)| if name == arg_name { Some(pos) } else { None })
             .ok_or_else(|| unrecognized_argument(arg, self.arg_to_slot, self.help_triggers))?;
 
         match self.slots[pos] {
-            ParseStructOption::Flag(ref mut b) => b.set_flag(arg),
+            ParseStructOption::Flag(ref mut b) => {
+                if inline_value.is_some() {
+                    return Err(format!("Flag '{arg_name}' does not take a value.\n"));
+                }
+                b.set_flag(arg_name)
+            }
             ParseStructOption::Value(ref mut pvs) => {
-                let value = remaining_args
-                    .first()
-                    .ok_or_else(|| ["No value provided for option '", arg, "'.\n"].concat())?;
-                *remaining_args = &remaining_args[1..];
-                pvs.fill_slot(arg, value).map_err(|s| {
-                    ["Error parsing option '", arg, "' with value '", value, "': ", &s, "\n"]
+                let value = if let Some(value) = inline_value {
+                    value
+                } else {
+                    let value = remaining_args.first().ok_or_else(|| {
+                        ["No value provided for option '", arg_name, "'.\n"].concat()
+                    })?;
+                    *remaining_args = &remaining_args[1..];
+                    value
+                };
+                pvs.fill_slot(arg_name, value).map_err(|s| {
+                    ["Error parsing option '", arg_name, "' with value '", value, "': ", &s, "\n"]
                         .concat()
                 })?;
             }

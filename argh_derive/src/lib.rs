@@ -401,6 +401,7 @@ fn impl_from_args_struct_from_args<'a>(
     };
 
     let help_triggers = get_help_triggers(type_attrs);
+    let help_trigger = help_triggers.first().cloned().unwrap_or_else(|| "--help".to_owned());
 
     let help = if cfg!(feature = "help") {
         // Identifier referring to a value containing the name of the current command as an `&[&str]`.
@@ -451,6 +452,10 @@ fn impl_from_args_struct_from_args<'a>(
             ::core::result::Result::Ok(Self {
                 #( #unwrap_fields, )*
             })
+        }
+
+        fn help_trigger() -> &'static str {
+            #help_trigger
         }
     };
 

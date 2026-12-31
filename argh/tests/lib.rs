@@ -96,6 +96,8 @@ fn help_trigger_example() {
         _height: usize,
     }
 
+    assert_eq!(Height::help_trigger(), "-h");
+
     assert_help_string::<Height>(
         r#"Usage: test_arg_0 --height <height>
 

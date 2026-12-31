@@ -431,6 +431,15 @@ pub trait ArgsInfo {
 
 /// Types which can be constructed from a set of commandline arguments.
 pub trait FromArgs: Sized {
+    /// Returns the first trigger used to request this type's help output.
+    ///
+    /// This is used by environment-based parsing to point users at the same
+    /// help trigger accepted by the parser. Manually implemented command types
+    /// can override this when they use a custom trigger.
+    fn help_trigger() -> &'static str {
+        "--help"
+    }
+
     /// Construct the type from an input set of arguments.
     ///
     /// The first argument `command_name` is the identifier for the current command. In most cases,
@@ -690,6 +699,10 @@ pub trait FromArgs: Sized {
 }
 
 impl<T: FromArgs> FromArgs for Box<T> {
+    fn help_trigger() -> &'static str {
+        T::help_trigger()
+    }
+
     fn from_args(command_name: &[&str], args: &[&str]) -> Result<Self, EarlyExit> {
         T::from_args(command_name, args).map(Box::new)
     }
@@ -808,10 +821,7 @@ impl FromEnvError {
                         0
                     }
                     Err(()) => {
-                        eprintln!(
-                            "{}\nRun {} --help for more information.",
-                            early_exit.output, cmd
-                        );
+                        eprintln!("{}\nRun {} for more information.", early_exit.output, cmd);
                         1
                     }
                 })
@@ -840,7 +850,8 @@ pub fn try_from_env<T: TopLevelCommand>() -> Result<T, FromEnvError> {
 
     let cmd = cmd(&strings[0], &strings[0]);
     let strs: Vec<&str> = strings.iter().map(|s| s.as_str()).collect();
-    T::from_args(&[cmd], &strs[1..]).map_err(|e| FromEnvError::EarlyExit(e, cmd.to_owned()))
+    T::from_args(&[cmd], &strs[1..])
+        .map_err(|e| FromEnvError::EarlyExit(e, format!("{cmd} {}", T::help_trigger())))
 }
 
 /// Create a `FromArgs` type from the current process's `env::args`.
@@ -871,7 +882,7 @@ pub fn cargo_from_env<T: TopLevelCommand>() -> T {
                 0
             }
             Err(()) => {
-                eprintln!("{}\nRun --help for more information.", early_exit.output);
+                eprintln!("{}\nRun {} for more information.", early_exit.output, T::help_trigger());
                 1
             }
         })
